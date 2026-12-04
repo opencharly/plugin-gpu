@@ -50,7 +50,7 @@ charly vm gpu status    # dispatch verb:gpu detection + switch-plan dry-run
   `detect.go`, `switch.go`, `data.go` / `data.yml` (the embedded tables),
   `schema/gpu.cue`, `cmd/serve/main.go`.
 - `charly.yml` — the root project manifest (`discover: candy`).
-- `.github/workflows/tag-on-merge.yml` — CalVer tag + `CHANGELOG/` on merge.
+- `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
 
 ## Related
 
