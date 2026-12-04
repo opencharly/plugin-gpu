@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opencharly/spec/proc"
 	pb "github.com/opencharly/spec/proto"
 	"github.com/opencharly/spec/spec"
 )
@@ -32,10 +34,14 @@ import (
 // carried back as spec.ErrGPUSwitchWedged (over the wire: GpuSwitchReply.Wedged) so the
 // arbiter poisons the resource until reboot.
 
-const (
-	gpuSwitchTimeout   = 90 * time.Second
-	gpuSwitchWaitDelay = 5 * time.Second
+// gpuSwitchTimeout bounds the whole switch, and gpuSwitchCommand is the argv the script runs
+// under (root via sudo). Package vars so tests can shorten the bound and run without root.
+var (
+	gpuSwitchTimeout = 90 * time.Second
+	gpuSwitchCommand = []string{"sudo", "bash", "-c"}
+)
 
+const (
 	// nvidiaInUseMarker is the stable substring switchScriptToVfio prints (and
 	// switchGPUDriverMode detects) when `modprobe -r nvidia` returns EBUSY. ONE source for
 	// the bash echo + the Go detection so they never drift (R3).
@@ -43,19 +49,22 @@ const (
 )
 
 // runGPUSwitchScript executes a root sysfs-rebind script under a bounded context so a kernel
-// stall can never block charly forever. Package var so tests fake it. A deadline timeout maps
-// to spec.ErrGPUSwitchWedged (the only thing that makes a brief rebind run >90s is the
-// device_lock wedge / GSP-teardown stall).
+// stall can never block charly forever. Package var so tests fake it. The script runs under the
+// D-PROTO-8 stop sequence (proc.Bind): at the bound its process group is asked to stop (sudo
+// relays the SIGTERM to the script it runs), gets the grace, and is ended, and the output drain
+// is bounded by the same grace. A deadline timeout maps to spec.ErrGPUSwitchWedged (the only
+// thing that makes a brief rebind run >90s is the device_lock wedge / GSP-teardown stall).
 var runGPUSwitchScript = func(script string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gpuSwitchTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sudo", "bash", "-c", script)
-	cmd.WaitDelay = gpuSwitchWaitDelay
-	out, err := cmd.CombinedOutput()
+	cmd := exec.CommandContext(ctx, gpuSwitchCommand[0], append(gpuSwitchCommand[1:], script)...)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := proc.Bind(cmd, proc.CallGrace).Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return out, spec.ErrGPUSwitchWedged
+		return out.Bytes(), spec.ErrGPUSwitchWedged
 	}
-	return out, err
+	return out.Bytes(), err
 }
 
 // vfioDetect is the VFIO detection seam gpuSwitchModeTolerant uses (package var for tests to
