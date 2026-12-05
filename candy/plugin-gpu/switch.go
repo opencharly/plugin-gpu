@@ -34,18 +34,12 @@ import (
 // carried back as spec.ErrGPUSwitchWedged (over the wire: GpuSwitchReply.Wedged) so the
 // arbiter poisons the resource until reboot.
 
-// gpuSwitchTimeout bounds the whole switch, and gpuSwitchCommand is the argv the script runs
-// under (root via sudo). Package vars so tests can shorten the bound and run without root.
+// gpuSwitchTimeout bounds the whole switch, and gpuSwitchSudo is the sudo argv the script runs
+// as root under. Package vars so tests can shorten the bound and run without root.
 var (
 	gpuSwitchTimeout = 90 * time.Second
-	gpuSwitchCommand = []string{"sudo", "bash", "-c"}
+	gpuSwitchSudo    = []string{"sudo"}
 )
-
-// gpuSwitchStopRelay runs the switch script ($1) as a child of a shell that ends the script's
-// whole process group when it is asked to stop. The stop sequence's SIGTERM to the group cannot
-// reach processes that run as root under sudo, and sudo relays it only to the command it runs;
-// this root shell receives it and ends every process the script started.
-const gpuSwitchStopRelay = `trap 'trap - TERM; kill -TERM 0' TERM; bash -c "$1" & wait $!`
 
 const (
 	// nvidiaInUseMarker is the stable substring switchScriptToVfio prints (and
@@ -57,14 +51,15 @@ const (
 // runGPUSwitchScript executes a root sysfs-rebind script under a bounded context so a kernel
 // stall can never block charly forever. Package var so tests fake it. The script runs under the
 // D-PROTO-8 stop sequence (proc.Bind): at the bound its process group is asked to stop, gets the
-// grace, and is ended, and the output drain is bounded by the same grace. sudo relays the SIGTERM
-// to the root shell of gpuSwitchStopRelay, which ends everything the script started. A deadline timeout maps to spec.ErrGPUSwitchWedged (the only
-// thing that makes a brief rebind run >90s is the device_lock wedge / GSP-teardown stall).
+// grace, and is ended, and the output drain is bounded by the same grace. The script runs as a
+// proc.SudoScript: sudo relays the SIGTERM to its root relay shell, which ends everything the
+// script started. A deadline timeout maps to spec.ErrGPUSwitchWedged (the only thing that makes
+// a brief rebind run >90s is the device_lock wedge / GSP-teardown stall).
 var runGPUSwitchScript = func(script string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gpuSwitchTimeout)
 	defer cancel()
-	argv := append(append([]string{}, gpuSwitchCommand[1:]...), gpuSwitchStopRelay, "charly-gpu-switch", script)
-	cmd := exec.CommandContext(ctx, gpuSwitchCommand[0], argv...)
+	argv := proc.SudoScript(gpuSwitchSudo, "bash", script)
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := proc.Bind(cmd, proc.CallGrace).Run()

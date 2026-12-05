@@ -35,9 +35,9 @@ func commandRunning(t *testing.T, cmdline string) bool {
 // it: a descendant the script started cannot outlive the bound and keep the GPU busy. Without the
 // stop sequence only the direct child is killed and the descendant runs on.
 func TestRunGPUSwitchScriptEndsItsGroupAtTheBound(t *testing.T) {
-	origCmd, origTimeout := gpuSwitchCommand, gpuSwitchTimeout
-	defer func() { gpuSwitchCommand, gpuSwitchTimeout = origCmd, origTimeout }()
-	gpuSwitchCommand = []string{"bash", "-c"} // no root needed for the test
+	origSudo, origTimeout := gpuSwitchSudo, gpuSwitchTimeout
+	defer func() { gpuSwitchSudo, gpuSwitchTimeout = origSudo, origTimeout }()
+	gpuSwitchSudo = nil // no root needed for the test
 	gpuSwitchTimeout = time.Second
 
 	start := time.Now()
@@ -62,9 +62,9 @@ func TestRunGPUSwitchScriptEndsASudoScriptsDescendantsAtTheBound(t *testing.T) {
 	if err := exec.Command("sudo", "-n", "true").Run(); err != nil {
 		t.Skipf("sudo -n is unavailable on this host (%v): the sudo leg is not exercised", err)
 	}
-	origCmd, origTimeout := gpuSwitchCommand, gpuSwitchTimeout
-	defer func() { gpuSwitchCommand, gpuSwitchTimeout = origCmd, origTimeout }()
-	gpuSwitchCommand = append([]string{"sudo", "-n"}, origCmd[1:]...) // the production argv, non-interactive
+	origSudo, origTimeout := gpuSwitchSudo, gpuSwitchTimeout
+	defer func() { gpuSwitchSudo, gpuSwitchTimeout = origSudo, origTimeout }()
+	gpuSwitchSudo = append(append([]string{}, origSudo...), "-n") // the production sudo, non-interactive
 	gpuSwitchTimeout = time.Second
 
 	start := time.Now()
