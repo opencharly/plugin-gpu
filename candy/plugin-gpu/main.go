@@ -28,7 +28,8 @@ func NewProvider() pb.ProviderServer { return &provider{} }
 // spec.GpuSwitchInput, not an authored plugin_input, so the schema DOCUMENTS the gpu contract
 // (no #*Input def).
 func NewMeta() pb.PluginMetaServer {
-	return sdk.NewMeta([]sdk.ProvidedCapability{{Class: "verb", Word: "gpu"}},
+	return sdk.NewMeta(
+		[]sdk.ProvidedCapability{{Class: "verb", Word: "gpu"}},
 		schemaFS)
 }
 
