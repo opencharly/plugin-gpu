@@ -1,61 +1,61 @@
 # plugin-gpu
 
-The GPU/VFIO **host-detection** plugin — the sysfs/exec probing formerly held in
-charly core (`charly/devices.go`), relocated into a candy behind the
-`verb:gpu` provider.
+The capability type `gpu`: a graphics card of the host that a node is given.
 
 ## What it provides
 
-| Capability | Surface |
-|---|---|
-| `verb:gpu` | the `gpu` verb — OpRun DETECTION actions (`detect-gpu`, `detect-amd-gpu`, `detect-vfio`, `detect-host-devices`, `ensure-cdi`, …) and the DRIVER-SWITCH actions (the `vfio` ↔ `nvidia` rebind plan/apply) |
+- `type:gpu` — an entry of `need:` or `use:` that asks for a card of one vendor, or for any. A deployment is given no
+  card unless something in it asks for one.
 
-The detection covers:
+## Use it
 
-- NVIDIA-usable-via-CDI detection (`nvidia-smi` + CDI-spec / `nvidia-ctk`
-  reachability),
-- AMD-GPU + GFX-version detection (amdgpu DRM + KFD topology),
-- VFIO passthrough readiness (IOMMU groups, per-function PCI scan, display-class
-  GPU + IOMMU-group members),
-- host-device auto-detection (device-pattern glob + real-GPU render-node pick),
-- user-scope CDI-spec generation, and the `RLIMIT_MEMLOCK` / `/dev/vfio`
-  group-access passthrough-readiness probes.
+A repository that names the type declares this plugin in its `charly.yml`, unless its charly has the type built in:
 
-It also owns the **driver-switch** (`vfio` ↔ `nvidia` rebind) — the
-`switchGPUDriverMode` family plus the switch-plan dry-run, served over the same
-`verb:gpu` OpRun actions. Every driver-switch consumer (`charly vm gpu`, the
-preempt arbiter, plugin-gpu's own switch legs) dispatches `verb:gpu` directly.
-
-The three static data tables (`device_patterns` / `gpu_vendors` /
-`pci_class_labels`) are this plugin's own embed (`data.go` / `data.yml`) — it is
-the one data source (R3).
-
-The plugin is **compiled-in**: the deploy/config hot paths call the shims many
-times, and `MemlockLimitBytes` must read charly's own process `RLIMIT_MEMLOCK` —
-both require in-process placement.
-
-## How to use it
-
-The verb is a host-detection surface reached by charly's own commands
-(`charly doctor`, the GPU arbiter, `charly vm gpu`, the pod config/start/shell
-paths) via peer `InvokeProvider` dispatches — it is not a general authoring step.
-
-```bash
-charly vm gpu status    # dispatch verb:gpu detection + switch-plan dry-run
+```yaml
+plugin:
+  gpu: '@github.com/opencharly/plugin-gpu:<release>'
 ```
 
-## Layout
+`<release>` is one of the [tags of this repository](https://github.com/opencharly/plugin-gpu/tags). Without the
+declaration, `charly box validate` answers that no plugin serves the type.
 
-- `candy/plugin-gpu/` — the plugin module: `main.go` (the OpRun entrypoint),
-  `detect.go`, `switch.go`, `data.go` / `data.yml` (the embedded tables),
-  `schema/gpu.cue`, `cmd/serve/main.go`.
-- `charly.yml` — the root project manifest (`discover: candy`).
-- `.github/workflows/tag-on-merge.yml` — the CalVer tag at every merge commit.
+A node then names the card it is given:
 
-## Related
+```yaml
+trainer:
+  description: Trains a model on an NVIDIA card that it has alone.
+  need:
+    gpu:
+      nvidia: {exclusive: true}
 
-- Owning skill: `/charly-vm:vm` — the GPU-passthrough surface (`charly vm gpu …`)
-  that dispatches `verb:gpu`; `/charly-core:charly-doctor` for the hardware
-  report. This candy carries no `skill:` entity of its own; its procedure is
-  documented by the existing `/charly-vm:vm` page, so this is a record, not a gap.
-- [`opencharly/charly`](https://github.com/opencharly/charly) — the charly CLI.
+encoder:
+  description: Encodes video on any graphics card, and on the processor without one.
+  use:
+    gpu: {}
+```
+
+- The vendors are `nvidia`, `amd` and `intel`, each with its settings, or with none: `amd: {}`. `gpu: {}` names no
+  vendor, takes any card and has no settings. Under `need:`, an entry that names two vendors starts only on a host
+  with a card of each.
+- Under `need:`, the deployment does not start on a host without the card. Under `use:`, it starts without it.
+- `memory` says how much memory of the card the deployment needs. The start waits for that much to be free, up to a
+  deadline.
+- Deployments share a card, unless the driver takes it away from the host, as passing it through to a virtual machine
+  does. With `exclusive: true`, one deployment has it alone while it runs: it is refused while another one has the card,
+  and every other one that needs the card is refused while it runs. The message names the holder.
+- The exception is a holder that says `preemptible: true` in its `pod:` or `vm:`. Instead of the refusal, it is stopped
+  for a deployment that does not say so, and by default started again when that one ends.
+
+A single hardware interface, such as `render` for drawing, is the type `device`.
+
+`charly box validate`, run in the repository's root, checks how the entries are written.
+
+Full reference: https://opencharly.ai/reference/plugin/github-com-opencharly-plugin-gpu/plugin-gpu/
+
+## OpenCharly
+
+**The hive coding tool for you and your agents.**
+
+- Documentation: https://opencharly.ai
+- Development happens in the [opencharly/opencharly](https://github.com/opencharly/opencharly) umbrella: its README is the development setup, its `AGENTS.md` is the rulebook.
+- Issues: file them in this repository, through the org issue form.
